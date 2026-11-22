@@ -1,7 +1,7 @@
 {% extends '_auth.html' %}
 {% block title %}الدخول · بناء وتأثيث{% endblock %}
 {% block form %}
-<form method="post" class="stack">
+<form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h1 style="font-size:30px">أهلًا بعودتك</h1>
   <div><label for="username">اسم المستخدم</label><input id="username" name="username" required autocomplete="username" dir="ltr" autofocus value="{{ request.form.username }}"></div>
   <div><label for="password">كلمة المرور</label><input id="password" type="password" name="password" required autocomplete="current-password" dir="ltr"></div>

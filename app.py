@@ -9,6 +9,7 @@
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import time
 from datetime import datetime
@@ -109,6 +110,120 @@ def status_step(s):
 app.jinja_env.globals.update(can=can, ROLES=ROLES, STATUSES=STATUSES, FLOW=FLOW, status_class=status_class,
                              status_step=status_step, ILLUS_BY_TYPE=ILLUS_BY_TYPE,
                              PHOTO_BY_TYPE=PHOTO_BY_TYPE, PHOTO_ALT=PHOTO_ALT)
+
+
+# ───────────────────────── التحقق من المدخلات ─────────────────────────
+class Invalid(Exception):
+    """خطأ إدخال يُعرض للمستخدم برسالة عربية بدل إسقاط الصفحة."""
+
+
+PHONE_RE = re.compile(r"^05\d{8}$")
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{3,30}$")
+
+
+def clean_text(value, label, min_len=0, max_len=200):
+    v = " ".join((value or "").split())
+    if len(v) < min_len:
+        raise Invalid(f"{label} مطلوب" if min_len <= 1 else f"{label} {min_len} أحرف على الأقل")
+    if len(v) > max_len:
+        raise Invalid(f"{label} أطول من المسموح ({max_len} حرفًا)")
+    return v
+
+
+def clean_number(value, label, lo=0.0, hi=1e10, required=False):
+    v = (value or "").strip().replace(",", "")
+    if not v:
+        if required:
+            raise Invalid(f"{label} مطلوب")
+        return 0.0
+    try:
+        n = float(v)
+    except ValueError:
+        raise Invalid(f"{label} يجب أن يكون رقمًا")
+    if n != n or n < lo or n > hi:
+        raise Invalid(f"{label} خارج النطاق المسموح")
+    return n
+
+
+def clean_id(value, label):
+    try:
+        n = int((value or "").strip())
+    except ValueError:
+        raise Invalid(f"{label} غير صحيح")
+    if n <= 0:
+        raise Invalid(f"{label} غير صحيح")
+    return n
+
+
+def clean_phone(value, required=True):
+    v = "".join(ch for ch in (value or "") if ch.isdigit())
+    if not v and not required:
+        return ""
+    if not PHONE_RE.match(v):
+        raise Invalid("رقم الجوال يجب أن يكون 10 أرقام ويبدأ بـ 05")
+    return v
+
+
+# ───────────────────────── حد المحاولات ─────────────────────────
+def rate_over(bucket, limit, window):
+    """هل تجاوز هذا المفتاح الحد خلال النافذة (بالثواني)؟ لا يسجّل محاولة."""
+    t = int(time.time())
+    return db().execute("SELECT COUNT(*) FROM rate_hits WHERE bucket=? AND created_at>?",
+                        (bucket, t - window)).fetchone()[0] >= limit
+
+
+def rate_hit(bucket):
+    t = int(time.time())
+    db().execute("INSERT INTO rate_hits (bucket, created_at) VALUES (?, ?)", (bucket, t))
+    if secrets.randbelow(50) == 0:   # تنظيف دوري للسجلات القديمة
+        db().execute("DELETE FROM rate_hits WHERE created_at<?", (t - 86400,))
+    db().commit()
+
+
+def rate_limited(bucket, limit, window):
+    """يسجّل محاولة ويعيد True إذا كانت فوق الحد. مشترك بين عمّال الخادم لأنه في قاعدة البيانات."""
+    if rate_over(bucket, limit, window):
+        return True
+    rate_hit(bucket)
+    return False
+
+
+def client_ip():
+    return request.remote_addr or "?"
+
+
+# ───────────────────────── حماية النماذج (CSRF) ─────────────────────────
+def csrf_token():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(32)
+    return session["csrf"]
+
+
+app.jinja_env.globals.update(csrf_token=csrf_token)
+
+
+@app.before_request
+def check_csrf():
+    if request.method == "POST":
+        sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token", "")
+        if not sent or not hmac.compare_digest(sent, session.get("csrf", "")):
+            abort(400, description="csrf")
+
+
+@app.after_request
+def security_headers(resp):
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    resp.headers.setdefault("Content-Security-Policy",
+                            "default-src 'self'; img-src 'self' data:; "
+                            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                            "font-src 'self' https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; "
+                            "frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+    if PRODUCTION:
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return resp
 
 
 # ───────────────────────── قاعدة البيانات ─────────────────────────
@@ -360,8 +475,12 @@ app.jinja_env.globals.update(otp_enabled=otp_enabled)
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        u = db().execute("SELECT * FROM users WHERE username=?", (request.form["username"].strip(),)).fetchone()
-        if u and check_password_hash(u["password"], request.form["password"]):
+        uname, pw = request.form.get("username", "").strip(), request.form.get("password", "")
+        if rate_over(f"login-ip:{client_ip()}", 30, 900) or rate_over(f"login-user:{uname.lower()}", 10, 900):
+            flash("محاولات دخول كثيرة. انتظر 15 دقيقة ثم حاول مرة أخرى.", "error")
+            return render_template("login.html", demo=not PRODUCTION or os.environ.get("DEMO_USERS") == "1"), 429
+        u = db().execute("SELECT * FROM users WHERE username=?", (uname,)).fetchone()
+        if u and pw and check_password_hash(u["password"], pw):
             nxt = request.args.get("next")
             if otp_enabled() and (u["phone"] or "").strip():
                 session.clear()
@@ -375,6 +494,7 @@ def login():
             if otp_enabled():
                 flash("حسابك بلا رقم جوال، فلم نتمكن من إرسال رمز التحقق. أضف رقمك من إدارة المنصة.", "error")
             return resp
+        rate_hit(f"login-ip:{client_ip()}"); rate_hit(f"login-user:{uname.lower()}")   # نحسب المحاولات الفاشلة فقط
         flash("اسم المستخدم أو كلمة المرور غير صحيحة", "error")
     return render_template("login.html", demo=not PRODUCTION or os.environ.get("DEMO_USERS") == "1")
 
@@ -397,6 +517,9 @@ def login_verify():
             ok, err = otp_issue(u, "login")
             flash("أرسلنا رمزًا جديدًا." if ok else err, "ok" if ok else "error")
             return redirect(url_for("login_verify"))
+        if rate_limited(f"otp-ip:{client_ip()}", 30, 900):
+            flash("محاولات كثيرة. انتظر 15 دقيقة.", "error")
+            return redirect(url_for("login"))
         ok, err = otp_check(u["id"], "login", request.form.get("code"))
         if ok:
             return finish_login(u, p.get("next"))
@@ -411,6 +534,9 @@ def forgot():
     if not otp_enabled():
         return render_template("forgot.html", disabled=True)
     if request.method == "POST":
+        if rate_limited(f"forgot-ip:{client_ip()}", 10, 3600):
+            flash("طلبات كثيرة. حاول بعد ساعة.", "error")
+            return render_template("forgot.html", disabled=False), 429
         ident = request.form.get("ident", "").strip()
         u = db().execute("SELECT * FROM users WHERE username=?", (ident,)).fetchone()
         if not u and ident:
@@ -482,18 +608,34 @@ def register():
     offices_list = db().execute("SELECT id, name, city FROM offices ORDER BY name").fetchall()
     if request.method == "POST":
         f = request.form
-        role = f.get("role")
-        if role not in ("owner", "client", "developer", "office"):
-            abort(400)
-        office_id = int(f["office_id"]) if role == "office" and f.get("office_id") else None
-        if role == "office" and not office_id:
-            flash("اختر مكتبك من القائمة", "error")
-            return render_template("register.html", offices=offices_list)
+        try:
+            role = f.get("role")
+            if role not in ("owner", "client", "developer", "office"):
+                raise Invalid("اختر نوع الحساب")
+            full_name = clean_text(f.get("full_name"), "الاسم الكامل", 2, 80)
+            phone = clean_phone(f.get("phone"))
+            username = f.get("username", "").strip()
+            if not USERNAME_RE.match(username):
+                raise Invalid("اسم المستخدم من 3 إلى 30 حرفًا إنجليزيًا أو أرقامًا (مسموح . _ -)")
+            password = f.get("password", "")
+            if len(password) < 6 or len(password) > 128:
+                raise Invalid("كلمة المرور 6 أحرف على الأقل")
+            office_id = None
+            if role == "office":
+                if not f.get("office_id"):
+                    raise Invalid("اختر مكتبك من القائمة")
+                office_id = clean_id(f.get("office_id"), "المكتب")
+                if not db().execute("SELECT 1 FROM offices WHERE id=?", (office_id,)).fetchone():
+                    raise Invalid("المكتب المختار غير موجود")
+            if rate_limited(f"register-ip:{client_ip()}", 10, 3600):
+                raise Invalid("محاولات تسجيل كثيرة من جهازك. حاول بعد ساعة.")
+        except Invalid as e:
+            flash(str(e), "error")
+            return render_template("register.html", offices=offices_list), 400
         try:
             db().execute(
                 "INSERT INTO users (username,password,full_name,role,phone,office_id,created_at) VALUES (?,?,?,?,?,?,?)",
-                (f["username"].strip(), generate_password_hash(f["password"]), f["full_name"].strip(),
-                 role, f["phone"].strip(), office_id, now()))
+                (username, generate_password_hash(password), full_name, role, phone, office_id, now()))
             db().commit()
             flash("تم إنشاء الحساب، سجّل دخولك", "ok")
             return redirect(url_for("login"))
@@ -578,39 +720,73 @@ def visible_requests_query():
     return "1=0", ()
 
 
+PAGE_SIZE = 30
+
+
 @app.route("/home")
 @login_required
 def home():
     where, params = visible_requests_query()
     status = request.args.get("status")
-    q = f"""SELECT r.*, o.name AS office_name, u.full_name AS owner_name
-            FROM requests r LEFT JOIN offices o ON o.id=r.office_id
-            LEFT JOIN users u ON u.id=r.created_by WHERE {where}"""
-    if status:
-        q += " AND r.status=?"
-        params = params + (status,)
-    rows = db().execute(q + " ORDER BY r.id DESC", params).fetchall()
-    return render_template("home.html", rows=rows, status=status)
+    if status not in STATUSES:
+        status = None
+    page = max(1, request.args.get("page", 1, type=int) or 1)
+    base = f"""FROM requests r LEFT JOIN offices o ON o.id=r.office_id
+               LEFT JOIN users u ON u.id=r.created_by WHERE {where}"""
+    counts = {r["status"]: r["c"] for r in
+              db().execute(f"SELECT r.status AS status, COUNT(*) AS c {base} GROUP BY r.status", params).fetchall()}
+    q_params = params + ((status,) if status else ())
+    filt = " AND r.status=?" if status else ""
+    total = db().execute(f"SELECT COUNT(*) {base}{filt}", q_params).fetchone()[0]
+    rows = db().execute(f"SELECT r.*, o.name AS office_name, u.full_name AS owner_name {base}{filt} "
+                        f"ORDER BY r.id DESC LIMIT {PAGE_SIZE} OFFSET {(page - 1) * PAGE_SIZE}", q_params).fetchall()
+    pages = max(1, -(-total // PAGE_SIZE))
+    return render_template("home.html", rows=rows, status=status, counts=counts, total=total, page=page, pages=pages)
 
 
 @app.route("/requests/new", methods=["GET", "POST"])
 @require("create")
 def new_request():
+    cities = [r[0] for r in db().execute("SELECT DISTINCT city FROM offices").fetchall()]
+    pre = {"type": request.args.get("type") if request.args.get("type") in REQUEST_TYPES else REQUEST_TYPES[0],
+           "city": request.args.get("city", "").strip()[:40]}
     if request.method == "POST":
         f = request.form
         user = current_user()
+        try:
+            title = clean_text(f.get("title"), "عنوان الطلب", 3, 120)
+            req_type = f.get("req_type")
+            if req_type not in REQUEST_TYPES:
+                raise Invalid("اختر نوع الخدمة من القائمة")
+            style = f.get("style") if f.get("style") in STYLES else "غير محدد"
+            city = clean_text(f.get("city"), "المدينة", 2, 40)
+            area = clean_number(f.get("area_m2"), "مساحة الأرض", 0, 1_000_000)
+            budget = clean_number(f.get("budget"), "الميزانية", 0, 10_000_000_000)
+            description = clean_text(f.get("description"), "الوصف", 0, 2000)
+            contact = clean_phone(f.get("contact_phone"), required=False) or (user["phone"] or "")
+        except Invalid as e:
+            flash(str(e), "error")
+            pre = {"type": f.get("req_type") if f.get("req_type") in REQUEST_TYPES else REQUEST_TYPES[0],
+                   "city": (f.get("city") or "")[:40]}
+            return render_template("new_request.html", types=REQUEST_TYPES, styles=STYLES, cities=cities, pre=pre,
+                                   form=f), 400
+        req_no = None
         for attempt in range(3):  # حماية من تكرار الرقم عند إرسال طلبين بنفس اللحظة
-            req_no = next_req_no()
+            candidate = next_req_no()
             try:
                 db().execute(
                     """INSERT INTO requests (req_no,title,req_type,city,area_m2,budget,style,description,status,
                        created_by,contact_phone,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (req_no, f["title"].strip(), f["req_type"], f["city"].strip(), float(f.get("area_m2") or 0),
-                     float(f.get("budget") or 0), f.get("style"), f.get("description", "").strip(), STATUSES[0],
-                     user["id"], (f.get("contact_phone") or user["phone"] or "").strip(), now(), now()))
+                    (candidate, title, req_type, city, area, budget, style, description, STATUSES[0],
+                     user["id"], contact, now(), now()))
+                req_no = candidate
                 break
             except database.IntegrityError:
                 db().rollback()
+        if not req_no:
+            flash("تعذّر إنشاء الطلب الآن، حاول مرة أخرى.", "error")
+            return render_template("new_request.html", types=REQUEST_TYPES, styles=STYLES, cities=cities, pre=pre,
+                                   form=f), 503
         req = db().execute("SELECT * FROM requests WHERE req_no=?", (req_no,)).fetchone()
         db().execute("INSERT INTO request_updates (request_id,user_id,new_status,note,created_at) VALUES (?,?,?,?,?)",
                      (req["id"], user["id"], STATUSES[0], "تم إنشاء الطلب", now()))
@@ -618,10 +794,7 @@ def new_request():
         db().commit()
         flash(f"تم إنشاء الطلب رقم {req_no}", "ok")
         return redirect(url_for("request_detail", req_no=req_no))
-    cities = [r[0] for r in db().execute("SELECT DISTINCT city FROM offices").fetchall()]
-    pre = {"type": request.args.get("type") if request.args.get("type") in REQUEST_TYPES else REQUEST_TYPES[0],
-           "city": request.args.get("city", "").strip()[:40]}
-    return render_template("new_request.html", types=REQUEST_TYPES, styles=STYLES, cities=cities, pre=pre)
+    return render_template("new_request.html", types=REQUEST_TYPES, styles=STYLES, cities=cities, pre=pre, form={})
 
 
 def load_visible_request(req_no):
@@ -663,8 +836,22 @@ def update_request(req_no):
         abort(403)
     if new_status not in STATUSES:
         abort(400)
-    if f.get("office_id") and (can("assign") or can("choose_office")):
-        new_office = int(f["office_id"])
+    try:
+        note = clean_text(note, "الملاحظة", 0, 1000)
+    except Invalid as e:
+        flash(str(e), "error")
+        return redirect(url_for("request_detail", req_no=req_no))
+    # المالك يختار المكتب مرة واحدة فقط؛ بعد الإسناد يغيّره المدير أو المطور
+    may_set_office = can("assign") or (can("choose_office") and not req["office_id"])
+    if f.get("office_id") and f.get("office_id") != str(req["office_id"] or "") and not may_set_office:
+        flash("تم إسناد الطلب لمكتب. لتغييره تواصل مع إدارة المنصة.", "error")
+        return redirect(url_for("request_detail", req_no=req_no))
+    if f.get("office_id") and may_set_office:
+        try:
+            new_office = clean_id(f["office_id"], "المكتب")
+        except Invalid as e:
+            flash(str(e), "error")
+            return redirect(url_for("request_detail", req_no=req_no))
         if new_office != office_id:
             office_id = new_office
             o = db().execute("SELECT name FROM offices WHERE id=?", (office_id,)).fetchone()
@@ -674,7 +861,14 @@ def update_request(req_no):
             if new_status == STATUSES[0]:
                 new_status = "بانتظار المكتب الهندسي"
     if f.get("developer_id") and can("assign"):
-        developer_id = int(f["developer_id"])
+        try:
+            developer_id = clean_id(f["developer_id"], "المطور")
+        except Invalid as e:
+            flash(str(e), "error")
+            return redirect(url_for("request_detail", req_no=req_no))
+        if not db().execute("SELECT 1 FROM users WHERE id=? AND role='developer'", (developer_id,)).fetchone():
+            flash("المطور المختار غير موجود", "error")
+            return redirect(url_for("request_detail", req_no=req_no))
     if not note and new_status == req["status"] and office_id == req["office_id"] and developer_id == req["developer_id"]:
         flash("لا يوجد تغيير للحفظ", "error")
         return redirect(url_for("request_detail", req_no=req_no))
@@ -708,6 +902,9 @@ def track():
     no, digits = request.args.get("no", "").strip().upper(), request.args.get("phone4", "").strip()
     req, updates = None, []
     if no and digits:
+        if rate_limited(f"track-ip:{client_ip()}", 20, 600) or rate_limited(f"track-no:{no}", 10, 3600):
+            flash("محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.", "error")
+            return render_template("track.html", req=None, updates=[], no=no, searched=True), 429
         r = db().execute("SELECT * FROM requests WHERE req_no=?", (no,)).fetchone()
         if r and len(digits) == 4 and (r["contact_phone"] or "").endswith(digits):
             req = r
@@ -758,7 +955,12 @@ def update_user(uid):
     f = request.form
     full_name, username = f.get("full_name", "").strip(), f.get("username", "").strip()
     phone, role, password = f.get("phone", "").strip(), f.get("role", u["role"]), f.get("password", "")
-    office_id = int(f["office_id"]) if role == "office" and f.get("office_id") else None
+    office_id = None
+    if role == "office" and f.get("office_id"):
+        try:
+            office_id = clean_id(f["office_id"], "المكتب")
+        except Invalid:
+            office_id = None
     error = None
     if not full_name or not username:
         error = "الاسم واسم المستخدم مطلوبان"
@@ -787,6 +989,28 @@ def update_user(uid):
         return redirect(url_for("users"))
     flash(f"تم تحديث حساب {full_name}", "ok")
     return redirect(url_for("users"))
+
+
+@app.errorhandler(400)
+def bad_request(e):
+    if getattr(e, "description", "") == "csrf":
+        return render_template("message.html", title="انتهت صلاحية الصفحة",
+                               text="لحمايتك، انتهت صلاحية هذا النموذج. حدّث الصفحة وأعد المحاولة."), 400
+    return render_template("message.html", title="طلب غير صالح", text="تعذّر فهم البيانات المرسلة. ارجع وحاول مرة أخرى."), 400
+
+
+@app.errorhandler(405)
+def not_allowed(_):
+    return render_template("message.html", title="غير متاح", text="هذه العملية غير متاحة بهذه الطريقة."), 405
+
+
+@app.errorhandler(500)
+def server_error(_):
+    try:
+        return render_template("message.html", title="حدث خطأ غير متوقع",
+                               text="نعتذر، حدث خلل من جهتنا. حاول مرة أخرى بعد قليل."), 500
+    except Exception:
+        return "حدث خطأ غير متوقع. حاول مرة أخرى بعد قليل.", 500
 
 
 @app.errorhandler(403)

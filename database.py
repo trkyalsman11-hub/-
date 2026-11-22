@@ -87,6 +87,12 @@ CREATE TABLE IF NOT EXISTS otp_codes (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_otp_user ON otp_codes(user_id, purpose);
+CREATE TABLE IF NOT EXISTS rate_hits (
+    id {PK},
+    bucket TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_hits ON rate_hits(bucket, created_at);
 CREATE INDEX IF NOT EXISTS idx_requests_created_by ON requests(created_by);
 CREATE INDEX IF NOT EXISTS idx_requests_office ON requests(office_id);
 CREATE INDEX IF NOT EXISTS idx_updates_request ON request_updates(request_id);

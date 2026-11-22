@@ -3,9 +3,10 @@
 {% block title %}{{ 'لوحتي' if session.role in ('owner','client') else 'الطلبات' }} · بناء وتأثيث{% endblock %}
 {% block content %}
 {% set mine = session.role in ('owner','client') %}
-{% set waiting = rows|selectattr('status','equalto','تم تقديم عرض السعر')|list|length %}
-{% set active = rows|selectattr('status','in',['معتمد','قيد التنفيذ'])|list|length %}
-{% set done = rows|selectattr('status','equalto','مكتمل')|list|length %}
+{% set waiting = counts.get('تم تقديم عرض السعر', 0) %}
+{% set active = counts.get('معتمد', 0) + counts.get('قيد التنفيذ', 0) %}
+{% set done = counts.get('مكتمل', 0) %}
+{% set all_count = counts.values()|sum %}
 <div class="head">
   <div><div class="muted">أهلًا {{ current_user().full_name }}</div>
   <h1>{{ 'كل الطلبات' if can('view_all') else 'الطلبات المُسندة لمكتبك' if session.role=='office' else 'الطلبات المفتوحة' if session.role=='developer' else 'طلباتي' }}</h1></div>
@@ -14,7 +15,7 @@
 
 {% if not status %}
 <div class="kpis">
-  <div class="kpi"><span class="k-l">{{ 'طلباتي' if mine else 'إجمالي الطلبات' }}</span><b>{{ rows|length }}</b></div>
+  <div class="kpi"><span class="k-l">{{ 'طلباتي' if mine else 'إجمالي الطلبات' }}</span><b>{{ all_count }}</b></div>
   <div class="kpi{{ ' attn' if waiting and mine }}"><span class="k-l">{{ 'بانتظار قرارك' if mine else 'عروض بانتظار الاعتماد' }}</span><b>{{ waiting }}</b>{% if waiting and mine %}<span class="k-s">عرض سعر جاهز للمراجعة</span>{% endif %}</div>
   <div class="kpi"><span class="k-l">معتمد أو قيد التنفيذ</span><b>{{ active }}</b></div>
   <div class="kpi"><span class="k-l">مكتملة</span><b>{{ done }}</b></div>
@@ -23,7 +24,7 @@
 
 <section class="stack" aria-labelledby="list-h">
   <div class="head" style="align-items:center">
-    <h2 id="list-h">{{ status or 'كل الحالات' }} <span class="muted" style="font-family:var(--f-body);font-weight:400">· {{ rows|length }} طلب</span></h2>
+    <h2 id="list-h">{{ status or 'كل الحالات' }} <span class="muted" style="font-family:var(--f-body);font-weight:400">· {{ total }} طلب</span></h2>
     <form style="min-width:220px"><label for="status" class="sr-only">تصفية حسب الحالة</label>
       <select id="status" name="status" onchange="this.form.submit()"><option value="">كل الحالات</option>{% for s in STATUSES %}<option {{ 'selected' if s==status }}>{{s}}</option>{% endfor %}</select>
       <noscript><button class="btn sm" style="margin-top:8px">تصفية</button></noscript></form>
@@ -49,5 +50,12 @@
     {% if can('create') and not status %}<a class="btn" href="{{ url_for('new_request') }}">أنشئ أول طلب</a>{% endif %}
   </div>
   {% endfor %}
+{% if pages > 1 %}
+  <nav class="pager" aria-label="صفحات الطلبات">
+    {% if page > 1 %}<a class="btn ghost sm" href="{{ url_for('home', status=status, page=page-1) }}">السابق</a>{% endif %}
+    <span class="muted">صفحة {{ page }} من {{ pages }}</span>
+    {% if page < pages %}<a class="btn ghost sm" href="{{ url_for('home', status=status, page=page+1) }}">التالي</a>{% endif %}
+  </nav>
+{% endif %}
 </section>
 {% endblock %}

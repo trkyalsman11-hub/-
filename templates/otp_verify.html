@@ -1,7 +1,7 @@
 {% extends '_auth.html' %}
 {% block title %}{{ 'رمز التحقق' if purpose=='login' else 'تغيير كلمة المرور' }} · بناء وتأثيث{% endblock %}
 {% block form %}
-<form method="post" class="stack" id="otpForm" autocomplete="off">
+<form method="post" class="stack" id="otpForm" autocomplete="off"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h1 style="font-size:30px">{{ 'أدخل رمز التحقق' if purpose=='login' else 'كلمة مرور جديدة' }}</h1>
   <p class="muted">أرسلنا رمزًا من 6 أرقام إلى <span class="mono">{{ phone }}</span>. الرمز صالح 5 دقائق.</p>
   {% if demo_code %}<p class="demo">وضع التجربة المحلي (بدون مزود رسائل): الرمز هو <b class="mono">{{ demo_code }}</b>. لا يظهر هذا في الموقع المنشور.</p>{% endif %}
@@ -13,7 +13,7 @@
   {% endif %}
   <button class="btn lg block">{{ 'تأكيد الدخول' if purpose=='login' else 'حفظ كلمة المرور' }}</button>
 </form>
-<form method="post" class="otp-resend"><input type="hidden" name="action" value="resend"><span class="muted">ما وصلك الرمز؟</span><button class="btn ghost sm" formnovalidate>إرسال رمز جديد</button></form>
+<form method="post" class="otp-resend"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="resend"><span class="muted">ما وصلك الرمز؟</span><button class="btn ghost sm" formnovalidate>إرسال رمز جديد</button></form>
 <p class="muted"><a href="{{ url_for('login') }}">العودة لتسجيل الدخول</a></p>
 {% endblock %}
 {% block aside %}<img src="{{ url_for('static', filename='img/hero-owner.webp') }}" width="1672" height="941" alt="" style="object-position:70% 50%"><div class="auth-cap"><h2>حسابك محمي</h2><p>نتحقق أنك صاحب الحساب برمز يصل إلى جوالك، حتى لو عرف أحد كلمة مرورك.</p></div>{% endblock %}
