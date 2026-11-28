@@ -32,7 +32,7 @@
       <div class="muted">{{ m.office.city }}، {{ m.office.price_per_m2|int }} ريال للمتر</div>{{ stars(m.office.rating) }}
       {% if m.estimate %}<div class="muted">تكلفة تصميم تقديرية: <b style="color:var(--text)">{{ '{:,.0f}'.format(m.estimate) }} ريال</b></div>{% endif %}
       <ul>{% for r in m.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
-      <form method="post" action="{{ url_for('update_request', req_no=req.req_no) }}">
+      <form method="post" action="{{ url_for('update_request', req_no=req.req_no) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="office_id" value="{{ m.office.id }}"><input type="hidden" name="status" value="{{ req.status }}">
         <button class="btn block {{ 'orange' if loop.first else 'ghost' }}">اختيار هذا المكتب</button></form>
     </article>{% endfor %}</div>
@@ -43,7 +43,7 @@
   <div class="main-col">
     <section class="card stack" aria-labelledby="upd-h" style="gap:16px">
       <h2 id="upd-h">{{ 'تحديث الطلب' if can('update_status') or can('assign') else 'إضافة ملاحظة' }}</h2>
-      <form method="post" action="{{ url_for('update_request', req_no=req.req_no) }}" class="stack">
+      <form method="post" action="{{ url_for('update_request', req_no=req.req_no) }}" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="row">
           {% if can('update_status') %}<div class="f"><label for="u_status">الحالة</label><select id="u_status" name="status">{% for s in STATUSES %}<option {{ 'selected' if s==req.status }}>{{s}}</option>{% endfor %}</select></div>
           {% else %}<input type="hidden" name="status" value="{{ req.status }}">{% endif %}
@@ -80,7 +80,7 @@
     </div>
     <div class="card stack" style="gap:10px">
       <h2 style="font-size:18px">سجل الإشعارات</h2>
-      {% for n in notes %}<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 12px;border-radius:12px;background:var(--stone);font-size:14px"><span class="mono">{{ n.created_at }}</span><span>{{ 'واتساب' if n.channel=='whatsapp' else 'SMS' }}</span>{% if n.success %}<span class="pill s-done">أُرسل</span>{% else %}<span class="pill s-bad" title="{{ n.detail }}">لم يُرسل</span>{% endif %}</div>{% endfor %}
+      {% for n in notes %}<div style="padding:8px 12px;border-radius:12px;background:var(--stone);font-size:14px"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span class="mono">{{ n.created_at }}</span><span>{{ 'واتساب' if n.channel=='whatsapp' else 'SMS' }}</span>{% if n.success %}<span class="pill s-done">أُرسل</span>{% else %}<span class="pill s-bad">لم يُرسل</span>{% endif %}</div>{% if not n.success and n.detail %}<div class="muted" style="font-size:12.5px;margin-top:4px" dir="ltr">{{ n.detail }}</div>{% endif %}</div>{% endfor %}
     </div>
     {% endif %}
   </aside>

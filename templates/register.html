@@ -4,7 +4,7 @@
 {% set sel = request.form.role or request.args.get('role') or 'owner' %}
 {% set roles = [('owner','مالك','owner'),('client','عميل','furnish'),('developer','مطور عقاري','developer'),('office','مكتب هندسي','office')] %}
 {% block form %}
-<form method="post" class="stack" id="regForm">
+<form method="post" class="stack" id="regForm"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h1 style="font-size:30px">من أنت في المشروع؟</h1>
   <fieldset><legend class="sr-only">نوع الحساب</legend>
   <div class="picks roles">

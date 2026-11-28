@@ -12,7 +12,7 @@
 {% for u in rows %}
 <details class="card user-edit" id="edit-{{ u.id }}"{% if u.id == session.user_id %} open{% endif %}>
   <summary><b>{{ u.full_name }}</b> <span class="muted">· <span class="mono">{{ u.username }}</span> · {{ ROLES[u.role] }}</span></summary>
-  <form method="post" action="{{ url_for('update_user', uid=u.id) }}" class="stack" style="margin-top:16px">
+  <form method="post" action="{{ url_for('update_user', uid=u.id) }}" class="stack" style="margin-top:16px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-grid">
       <div><label for="n{{u.id}}">الاسم الكامل</label><input id="n{{u.id}}" name="full_name" value="{{ u.full_name }}" required></div>
       <div><label for="u{{u.id}}">اسم المستخدم (للدخول)</label><input id="u{{u.id}}" name="username" value="{{ u.username }}" required dir="ltr" autocomplete="off"></div>

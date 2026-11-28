@@ -87,6 +87,31 @@ CREATE TABLE IF NOT EXISTS otp_codes (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_otp_user ON otp_codes(user_id, purpose);
+CREATE TABLE IF NOT EXISTS rate_hits (
+    id {PK},
+    bucket TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_hits ON rate_hits(bucket, created_at);
+CREATE TABLE IF NOT EXISTS api_keys (
+    id {PK},
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL,
+    prefix TEXT NOT NULL,
+    key_hash TEXT UNIQUE NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS api_idempotency (
+    id {PK},
+    key_id INTEGER NOT NULL REFERENCES api_keys(id),
+    idem_key TEXT NOT NULL,
+    body_hash TEXT NOT NULL,
+    req_no TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (key_id, idem_key)
+);
 CREATE INDEX IF NOT EXISTS idx_requests_created_by ON requests(created_by);
 CREATE INDEX IF NOT EXISTS idx_requests_office ON requests(office_id);
 CREATE INDEX IF NOT EXISTS idx_updates_request ON request_updates(request_id);

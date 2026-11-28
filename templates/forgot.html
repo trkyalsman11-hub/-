@@ -7,7 +7,7 @@
   <p class="muted">استرجاع كلمة المرور برمز على الجوال غير مفعّل بعد. تواصل مع إدارة المنصة على <a href="mailto:bina.eamar@gmail.com" dir="ltr">bina.eamar@gmail.com</a> لتغييرها.</p>
   {% else %}
   <p class="muted">اكتب اسم المستخدم أو رقم جوالك، ونرسل رمز تحقق إلى الجوال المسجّل في حسابك.</p>
-  <form method="post" class="stack">
+  <form method="post" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div><label for="ident">اسم المستخدم أو رقم الجوال</label><input id="ident" name="ident" required dir="ltr" autocomplete="username" autofocus></div>
     <button class="btn lg block">أرسل الرمز</button>
   </form>
