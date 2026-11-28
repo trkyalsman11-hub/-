@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block title %}مفاتيح API · بناء وتأثيث{% endblock %}
+{% block content %}
+<div class="head"><div><h1>مفاتيح الواجهة البرمجية (API)</h1><p class="muted">كل مفتاح يعمل بنفس دور صاحبه وصلاحياته في المنصة. التوثيق في <span class="mono">docs/api.md</span>.</p></div></div>
+
+{% if new_key %}
+<section class="card accent stack" role="status" style="gap:10px">
+  <h2 style="font-size:20px">انسخ المفتاح الآن</h2>
+  <p class="muted">لن يظهر مرة أخرى. احفظه في مكان آمن، ولا ترسله في محادثة أو بريد عادي.</p>
+  <input class="mono-in" value="{{ new_key }}" readonly dir="ltr" onclick="this.select()" aria-label="المفتاح الجديد">
+</section>
+{% endif %}
+
+<section class="card stack" aria-labelledby="new-h" style="gap:14px">
+  <h2 id="new-h" style="font-size:20px">مفتاح جديد</h2>
+  <form method="post" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="create">
+    <div class="f"><label for="k_user">صاحب المفتاح (يأخذ صلاحياته)</label><select id="k_user" name="user_id" required>{% for u in users %}<option value="{{ u.id }}">{{ u.full_name }} ({{ ROLES[u.role] }})</option>{% endfor %}</select></div>
+    <div class="f"><label for="k_name">اسم المفتاح</label><input id="k_name" name="name" required minlength="2" maxlength="60" placeholder="تطبيق الجوال"></div>
+    <div><button class="btn">إنشاء المفتاح</button></div>
+  </form>
+</section>
+
+<div class="tbl"><table><thead><tr><th>الاسم</th><th>البادئة</th><th>صاحبه</th><th>أُنشئ</th><th>آخر استخدام</th><th>الحالة</th><th><span class="sr-only">إجراء</span></th></tr></thead><tbody>
+{% for k in keys %}<tr><td>{{ k.name }}</td><td class="mono" style="text-align:right">{{ k.prefix }}…</td><td>{{ k.full_name }} <span class="muted">({{ ROLES[k.role] }})</span></td><td class="mono muted">{{ k.created_at }}</td><td class="mono muted">{{ k.last_used_at or '—' }}</td>
+<td>{% if k.revoked %}<span class="pill s-bad">ملغى</span>{% else %}<span class="pill s-done">فعّال</span>{% endif %}</td>
+<td>{% if not k.revoked %}<form method="post" onsubmit="return confirm('إلغاء المفتاح نهائيًا؟ أي نظام يستخدمه سيتوقف.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="key_id" value="{{ k.id }}"><button class="btn ghost sm">إلغاء</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">لا توجد مفاتيح بعد.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

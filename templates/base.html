@@ -43,6 +43,7 @@
     {{ nav_link('offices', 'المكاتب الهندسية') }}
     {% if can('dashboard') %}{{ nav_link('dashboard', 'المؤشرات') }}{% endif %}
     {% if can('manage_users') %}{{ nav_link('users', 'المستخدمون') }}{% endif %}
+    {% if can('manage_users') %}{{ nav_link('api_keys_admin', 'مفاتيح API') }}{% endif %}
     {{ nav_link('track', 'تتبع طلب') }}
   </nav>
   <div class="head-actions">
