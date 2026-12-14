@@ -1,21 +1,19 @@
-# Security Policy
+# سياسة الأمان — منصة «بناء وتأثيث»
 
-## Supported Versions
+## الإبلاغ عن ثغرة
+إذا اكتشفت ثغرة أمنية، أرسلها إلى **bina.eamar@gmail.com** بعنوان «ثغرة أمنية»، مع وصف الخطوات لإعادة إنتاجها.
+- لا تنشر الثغرة علنًا قبل إصلاحها.
+- لا تصل إلى بيانات مستخدمين آخرين أو تعدّلها أثناء الاختبار.
+- نرد خلال 3 أيام عمل، ونبلغك بموعد الإصلاح.
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+## الإصدار المدعوم
+الإصدار المنشور على https://bina-tatheeth.onrender.com (فرع `main`) هو الوحيد المدعوم بالتحديثات الأمنية.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
-
-## Reporting a Vulnerability
-
-Use this section to tell people how to report a vulnerability.
-
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+## الحماية المطبّقة
+- كلمات المرور ورموز التحقق ومفاتيح الـ API مخزّنة مشفّرة (hash)، لا نصًا.
+- رمز تحقق (OTP) عند الدخول واسترجاع كلمة المرور، بصلاحية 5 دقائق و5 محاولات.
+- حد لمحاولات الدخول والتتبع والتسجيل واسترجاع كلمة المرور وطلبات الـ API.
+- حماية النماذج من الطلبات المزوّرة (CSRF).
+- ترويسات أمان: Content-Security-Policy، X-Frame-Options، X-Content-Type-Options، Referrer-Policy، وHSTS في الإنتاج.
+- كل دور يرى بياناته فقط، والطلب غير المسموح يظهر كأنه غير موجود.
+- لا تُحفظ أي أسرار في الكود؛ كلها متغيرات بيئة في Render.
