@@ -22,7 +22,8 @@ input,select,textarea{width:100%;min-height:44px;padding:8px 10px;border:1px sol
 bdi{unicode-bidi:isolate}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<script src="storage.js"></script>
+<script src="storage.js?v=2"></script>
+<script src="reader.js?v=2"></script>
 </head>
 <body>
 <style>
@@ -47,7 +48,7 @@ main,.pane{padding:24px max(2vw,16px) 48px;max-width:1420px;margin:0}h1{font-siz
 <div class="rail"><img id="logo" src="logo.webp" alt="شركة حمد محمد بن سعيدان العقارية" width="624" height="176"><div id="views" role="navigation" aria-label="أقسام النظام"></div><nav id="rcats" aria-label="التصنيفات"><div id="depts"></div></nav></div>
 <div class="body">
 <header class="top"><strong id="pt">سجل الرخص والوثائق</strong><button class="main" id="pick">إرفاق وثيقة</button><input id="files" type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" hidden>
-<input id="rfile2" type="file" accept=".zip,.json" hidden><input id="lhf" type="file" accept="image/jpeg,image/png" hidden><details id="more"><summary>خيارات</summary><div><button id="manual">إضافة يدوية</button><button id="ics" hidden>تذكيرات للتقويم</button><button id="csv" hidden>تصدير CSV</button><button id="zip" hidden>تنزيل الأرشيف كاملًا</button><button id="bk">نسخة احتياطية</button><button id="rst">استعادة نسخة احتياطية</button><button id="lhb">صورة ورق الشركة</button></div></details></header>
+<input id="rfile2" type="file" accept=".zip,.json" hidden><input id="lhf" type="file" accept="image/jpeg,image/png" hidden><details id="more"><summary>خيارات</summary><div><button id="manual">إضافة يدوية</button><button id="ics" hidden>تذكيرات للتقويم</button><button id="csv" hidden>تصدير CSV</button><button id="zip" hidden>تنزيل الأرشيف كاملًا</button><button id="bk">نسخة احتياطية</button><button id="again">قراءة الوثائق الفارغة</button><button id="rst">استعادة نسخة احتياطية</button><button id="lhb">صورة ورق الشركة</button></div></details></header>
 
 <style>
 .hero{background:#115b3e url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='430'%3E%3Cpath d='M300 420L1195 326M300 420L1186 264M300 420L1173 202M300 420L1156 142M300 420L1134 83M300 420L1109 25M300 420L1079 -30M300 420L1046 -83M300 420L1009 -134M300 420L969 -182M300 420L925 -227M300 420L879 -269M300 420L829 -308M300 420L777 -343M300 420L723 -375M300 420L666 -402M300 420L608 -426M300 420L548 -445M300 420L487 -460M300 420L425 -471M300 420L363 -478M300 420L300 -480M300 420L237 -478M300 420L175 -471M300 420L113 -460M300 420L52 -445M300 420L-8 -426M300 420L-66 -402M300 420L-123 -375M300 420L-177 -343M300 420L-229 -308M300 420L-279 -269M300 420L-325 -227M300 420L-369 -182M300 420L-409 -134M300 420L-446 -83M300 420L-479 -30M300 420L-509 25M300 420L-534 83M300 420L-556 142M300 420L-573 202M300 420L-586 264M300 420L-595 326' stroke='%23fff' stroke-opacity='.11' fill='none'/%3E%3C/svg%3E") no-repeat left bottom;color:#fff;border-radius:var(--r);padding:26px 28px 0}.hero p{color:#d7e6de}
@@ -94,7 +95,7 @@ main,.pane{padding:24px max(2vw,16px) 48px;max-width:1420px;margin:0}h1{font-siz
 @media(max-width:640px){#key{margin:0}#list thead{display:none}#list,#list tbody{display:block}#list tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-bottom:12px;border:1px solid var(--line);border-inline-start:6px solid var(--c,var(--line))}#list td{border:0;padding:7px 12px}#list .left,#list .name{grid-column:1/-1;border:0}#list .left{padding-top:12px}#list .nw{white-space:normal}#list td:not(.left,.name,.f)::before{content:attr(data-l);display:block;font-size:13px;color:var(--mute)}#list .grp{display:block;border:0;margin:20px 0 8px}#list .grp td{display:block}#list .grp td::before{display:none!important}}
 </style>
 <ul id="jobs" aria-live="polite"></ul><p id="msg" role="status"></p>
-<div id="drop" hidden><b>أفلت الملفات هنا</b><span class="mute">PDF أو صورة. يُحفظ الملف في هذا المتصفح، ثم تُدخل بياناته.</span></div>
+<div id="drop" hidden><b>أفلت الملفات هنا</b><span class="mute">PDF أو صورة. تُقرأ كل وثيقة وتُحفظ في هذا المتصفح. الملف الأصلي أدق من الصورة.</span></div>
 <section id="reg" hidden>
 <div id="tabs" role="group" aria-label="حالة الوثائق"></div>
 <div id="mapband" hidden><h2>ما ينتهي خلال 12 شهرًا</h2><div id="months"></div></div>
@@ -350,9 +351,9 @@ function shape(j){
  o.details=(Array.isArray(j.details)?j.details:[]).map(d=>({label:str(d?.label),value:str(d?.value)})).filter(d=>d.label||d.value).slice(0,80);
  return{o,warn,page:Math.max(1,parseInt(j.page)||1)};
 }
-const ERR={not_granted:'لم يُسمح بقراءة الملف عبر Claude',rate_limited:'بلغ الاستخدام حده، حاول لاحقًا',image_rejected:'تعذرت قراءة الصورة، جرّب ملفًا آخر',pdf:'تعذر فتح ملف PDF',noread:'حُفظ الملف',session_expired:'انتهت الجلسة، سجّل الدخول مجددًا'};
+const ERR={not_granted:'لم يُسمح بقراءة الملف عبر Claude',rate_limited:'بلغ الاستخدام حده، حاول لاحقًا',image_rejected:'تعذرت قراءة الصورة، جرّب ملفًا آخر',pdf:'تعذر فتح ملف PDF',noread:'حُفظ الملف',ocr:'تعذر تحميل القارئ، فتحقق من الاتصال',session_expired:'انتهت الجلسة، سجّل الدخول مجددًا'};
 const err=e=>ERR[e?.code]||'تعذرت القراءة التلقائية';
-async function read(f,say=()=>{}){if(!sample||!lims?.images)throw{code:'noread'};const im=await images(f),N=Math.max(1,lims.images.maxCount||1),docs=[];let miss='';
+async function read(f,say=()=>{}){if(!sample)return(await READER.documents(f,isPdf(f)?await pdfjs():null,say)).map(x=>{x.title||=f.name.replace(/\.\w+$/,'');x.type||=known(BASE[0]).length&&guess(BASE[0],f.name)!==OTHER?'':x.type;x.cat=guess(BASE[0],x.type,x.title,f.name);return shape(x)});const im=await images(f),N=Math.max(1,lims.images.maxCount||1),docs=[];let miss='';
  for(let k=0;k<im.list.length;k+=N){const part=im.list.slice(k,k+N),to=k+part.length;if(im.list.length>N)say(`جارٍ قراءة الصفحات ${k+1} إلى ${to} من ${im.pages}…`);
   const more=im.list.length>N?`\nهذه الدفعة هي الصفحات من ${k+1} إلى ${to} من ملف صفحاته ${im.pages}. اكتب page بترقيم الملف الكامل.`+(docs.length?`\nوثائق قُرئت من الصفحات السابقة: ${JSON.stringify(docs.map((d,i)=>({index:i,title:str(d.title),number:str(d.number)})))}\nإن كانت الصفحات تكملة لإحداها فأعد كائنًا فيه "continues": رقم index، وضع فيه ما ظهر جديدًا فقط والباقي null. ولا تكرر وثيقة سبق ذكرها.`:''):'';
   let j;try{j=await sample.json(PROMPT()+more,{images:part})}catch(e){if(!docs.length)throw e;miss=`تعذرت قراءة الصفحات من ${k+1} فما بعدها (${err(e)}).`;break}
@@ -383,7 +384,7 @@ async function intake(files){
    if(o.number){const dup=rows.find(r=>lat(r.number)===lat(o.number)&&cOf(r)===o.cat);if(dup)warn.push('رقم الوثيقة مسجل مسبقًا باسم: '+(dup.title||dup.number))}
    await put({id:crypto.randomUUID(),dept:BASE[0],title:f.name.replace(/\.\w+$/,''),type:'',number:'',project:'',issuer:'',holder:'',owner:'',issue:'',expiry:'',notes:'',details:[],...Object.fromEntries(Object.entries(o).filter(([,v])=>v===true||v&&v.length)),remind:60,file:file&&{...file,page},history:[],review:true,warn,added:Date.now()});
    if(!bad)seen.push(one()?o.cat:o.dept+': '+o.cat)}
-   if(bad)set('حُفظت. افتحها وأدخل بياناتها');else set((docs.length>1?'أُدرجت '+lics(docs.length)+' في ':'أُدرجت في ')+[...new Set(seen)].join('، '));
+   if(bad)set('أُضيفت دون بيانات: '+bad,1);else set((docs.length>1?'أُدرجت '+lics(docs.length)+' في ':'أُدرجت في ')+[...new Set(seen)].join('، '));
   }catch(e){set((seen.length?'حُفظ منها '+seen.length+' فقط':'لم تُحفظ')+'، حاول مجددًا',1)}
  }
 }
@@ -657,6 +658,7 @@ let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(loa
 // ---- backup, restore and letterhead (this version keeps everything in the browser)
 const ZIP=()=>lib('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js','JSZip');
 $('bk').onclick=async()=>{try{msg('جارٍ إعداد النسخة…');const Z=new(await ZIP())(),F=await LOCAL.all('assets');for(const[id,a]of F)Z.file('files/'+id,a.blob);Z.file('data.json',JSON.stringify({licenses:Object.fromEntries(rows.map(({id,...r})=>[id,r])),files:Object.fromEntries(F.map(([id,a])=>[id,{type:a.blob.type,name:a.name}]))}));await dl.save({filename:'نسخة احتياطية '+iso(today())+'.zip',data:await Z.generateAsync({type:'blob'})});msg('حُفظت النسخة الاحتياطية.')}catch{msg('تعذر إعداد النسخة.')}};
+$('again').onclick=async()=>{const E=rows.filter(r=>r.file&&!r.type&&!r.number);if(!E.length){msg('لا توجد وثائق فارغة لها ملف محفوظ.');return}let ok=0;for(const r of E){try{msg('جارٍ قراءة '+(r.title||r.file.name)+'…');const b=await(await fetch(LOCAL.url(r.file.id))).blob(),f=new File([b],r.file.name,{type:b.type}),D=await read(f,msg);for(const[i,{o,warn,page}]of D.entries()){settle(o,warn);const v=Object.fromEntries(Object.entries(o).filter(([,v])=>v===true||v&&v.length));await put({...r,cat:'',...v,id:i?crypto.randomUUID():r.id,file:{...r.file,page},review:true,warn})}ok++}catch{}}msg('قُرئت '+ok+' من '+E.length+'.')};
 $('rst').onclick=()=>$('rfile2').click();
 $('rfile2').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{msg('جارٍ الاستعادة…');let d,files=[];if(/\.json$/i.test(f.name))d=JSON.parse(await f.text());else{const Z=await(await ZIP()).loadAsync(f);d=JSON.parse(await Z.file('data.json').async('string'));for(const id in d.files){const x=Z.file('files/'+id);if(x)files.push([id,{blob:new Blob([await x.async('arraybuffer')],{type:d.files[id].type}),name:d.files[id].name}])}}
  const L=Object.entries(d.licenses||{}).filter(([,r])=>r&&typeof r==='object');if(!L.length)throw 0;await LOCAL.restore(L,files);msg('استُعيدت '+lics(L.length)+'.')}catch{msg('الملف ليس نسخة احتياطية صالحة.')}};
