@@ -8,8 +8,27 @@ window.READER = (() => {
   const sound = t => { const n = (t.match(/[\u0600-\u06ff]/g) || []).length, w = (t.match(/(^|\s)(رقم|تاريخ|التاريخ|الرقم|شركة|حي|المملكة|قطعة|رخصة|صك|السجل|من|في)(?=\s|:|$)/g) || []).length; return n > 60 && w >= 4 && !/[\u0370-\u03ff\u02b0-\u02ff]{3}/.test(t); };
   async function layer(page) {
     const { items } = await page.getTextContent(), rows = [];
-    for (const i of items) { if (!i.str.trim()) continue; const y = i.transform[5], h = Math.abs(i.transform[3]) || i.height || 8; let r = rows.find(r => Math.abs(r.y - y) < h * .5); if (!r) rows.push(r = { y, l: [] }); r.l.push([i.transform[4], i.str]); }
-    return clean(rows.sort((a, b) => b.y - a.y).map(r => r.l.sort((a, b) => b[0] - a[0]).map(x => x[1]).join('  ')).join('\n'));
+    for (const i of items) { if (!i.str.trim()) continue; const y = i.transform[5], h = Math.abs(i.transform[3]) || i.height || 8; let r = rows.find(r => Math.abs(r.y - y) < h * .5); if (!r) rows.push(r = { y, l: [] }); r.l.push({ x: i.transform[4], w: i.width || 0, h, t: i.str }); }
+    rows.sort((a, b) => b.y - a.y).forEach(r => r.l.sort((a, b) => b.x - a.x));
+    return { text: clean(rows.map(r => r.l.map(c => c.t).join('  ')).join('\n')), ...pairs(rows) };
+  }
+  // Forms print a label, a colon, then the value beside it; a value may go on in the line below.
+  function pairs(rows) {
+    const kv = []; let above = [], head = { h: 0, t: '' };
+    for (const r of rows) {
+      const C = [];
+      for (const c of r.l) { const p = C[C.length - 1], t = clean(c.t).trim(); if (p && !/:$/.test(p.t) && p.x - (c.x + c.w) < c.h * 1.3) { p.t += ' ' + t; p.w += p.x - c.x; p.x = c.x; } else C.push({ x: c.x, w: c.w, h: c.h, t }); }
+      const now = [];
+      C.forEach((c, i) => {
+        c.t = c.t.replace(/ +:/g, ':').trim();
+        if (c.h > head.h + .5 && /[\u0600-\u06ff]{3}/.test(c.t) && c.t.length < 60 && !/:/.test(c.t)) head = c;
+        const m = /^([^:]{2,45}):\s*(.*)$/.exec(c.t), n = C[i + 1];
+        if (m && !/^\d|https?$/.test(m[1])) { const e = { k: m[1].trim(), v: m[2], x: c.x, w: c.w, y: r.y }; if (!e.v && n && !/:/.test(n.t.replace(/\d:\d/g, ''))) { e.v = n.t; e.x = n.x; e.w = n.w; n.used = 1; } if (e.v) { kv.push(e); now.push(e); } }
+        else if (!c.used) { const u = above.find(e => e.y - r.y < c.h * 2.2 && c.x < e.x + e.w && c.x + c.w > e.x); if (u) { u.v += ' ' + c.t; u.y = r.y; now.push(u); } }
+      });
+      above = [...now, ...above.filter(e => !now.includes(e) && e.y - r.y < 24)];
+    }
+    return { kv: kv.map(e => [e.k, e.v.trim()]), head: head.t };
   }
   let worker;
   const ocr = async (img, say) => {
@@ -22,24 +41,26 @@ window.READER = (() => {
     let w; try { w = await worker; } catch { throw { code: 'ocr' }; }
     return clean((await w.recognize(img)).data.text);
   };
+  const colon = t => t.split('\n').map(l => /^([\u0600-\u06ff \/]{3,40}?) ?: ?(.{1,150})$/.exec(l.trim())).filter(Boolean).map(m => [m[1].trim(), m[2].trim()]);
   async function pages(f, lib, say) {
-    if (!lib) return [{ text: await ocr(f, say), scan: true }];
+    if (!lib) { const t = await ocr(f, say); return [{ text: t, scan: true, kv: colon(t), head: '' }]; }
     const doc = await lib.getDocument({ data: await f.arrayBuffer(), isEvalSupported: false }).promise, out = [], n = Math.min(doc.numPages, 12);
     for (let i = 1; i <= n; i++) {
-      const p = await doc.getPage(i); let t = await layer(p), scan = false;
+      const p = await doc.getPage(i); let { text: t, kv, head } = await layer(p), scan = false;
       if (!sound(t)) {
         say(`جارٍ قراءة الصفحة ${i} من ${n}…`);
         const v = p.getViewport({ scale: 1 }), vp = p.getViewport({ scale: 2400 / Math.max(v.width, v.height) }), c = document.createElement('canvas');
         c.width = vp.width; c.height = vp.height; await p.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-        t = await ocr(c, say); scan = true; c.width = 0;
+        t = await ocr(c, say); scan = true; c.width = 0; kv = colon(t); head = '';
       }
-      out.push({ text: t, scan });
+      out.push({ text: t, scan, kv, head });
     }
     return out;
   }
   // ---- fields, by document type. Anything not found stays empty; nothing is guessed.
   const DATE = '\\d{1,4}[-/]\\d{1,2}[-/]\\d{1,4}', N = '\\d[\\d,]*(?:\\.\\d+)?', SIDES = ['الشمالي', 'الجنوبي', 'الشرقي', 'الغربي'];
   const TYPES = [
+    ['فاتورة رسوم', /فاتورة (تحصيل|رسوم|ضريبية|مبسطة|سداد)|[إا]يصال سداد|^فاتورة$/m, 'invoice'],
     ['صك تسجيل ملكية', /صك تسجيل ملكية|صحيفة عقارية|(^|\n)صك ملكية/, 'deed'],
     ['محضر دمج', /محضر (ال)?دمج|بعد الدمج/, 'merge'], ['محضر تجزئة', /محضر (ال)?تجزئة|بعد التجزئة/, 'merge'],
     ['رخصة بناء', /رخصة بناء/, 'permit'], ['رخصة هدم', /رخصة هدم/, 'permit'],
@@ -52,9 +73,9 @@ window.READER = (() => {
     ['شهادة الزكاة', /شهادة.{0,20}(زكاة|الزكاة)/], ['عضوية الغرفة التجارية', /(عضوية|اشتراك).{0,20}الغرفة/], ['رخصة فال', /رخصة فال|الوساطة العقارية/], ['رخصة نشاط تجاري', /رخصة (نشاط|تجارية|بلدية)/], ['تصريح بلدي', /تصريح/],
   ];
   const lines = t => t.split('\n').map(l => l.trim()).filter(Boolean);
-  const typeOf = t => { const top = t.replace(/أ(?=ليا وصادر)/g, 'ا'); return TYPES.find(x => x[1].test(top)); };
+  const typeOf = t => { const top = t.replace(/أ(?=ليا وصادر)/g, 'ا').split('\n').filter(l => !/ : |: |\S:$/.test(l) || /الموحد هو|Registration/.test(l)).join('\n'); return TYPES.find(x => x[1].test(top)); };
   const cal = (d, s) => { if (!d) return {}; const y = Math.max(...d.split(/[-/]/).map(Number)); return y > 1300 && y < 1600 ? { [s + 'Hijri']: d } : y > 1900 && y < 2200 ? { [s + 'Gregorian']: d } : {}; };
-  function doc(type, kind, text, scan) {
+  function doc(type, kind, text, scan, kv, head) {
     const L = lines(text), D = [], o = { type, details: D, unclear: [], permanent: null }, m = re => { for (const l of L) { const x = re.exec(l); if (x) return x; } return null; }, add = (label, value) => { value = String(value ?? '').trim(); if (value && !D.some(d => d.label === label)) D.push({ label, value }); };
     const place = (hay, plan, block, plot) => [hay && 'حي ' + hay.replace(/^حي /, ''), plan && 'مخطط ' + plan, block && 'بلوك ' + block, plot && 'قطعة ' + plot].filter(Boolean).join(' - ');
     let x;
@@ -112,11 +133,25 @@ window.READER = (() => {
       o.number = m(/(?:الرقم الوطني الموحد|الرقم الموحد|السجل التجاري|رقم السجل) ?:? ?(\d{10})(?!\d)/)?.[1]; Object.assign(o, cal(m(new RegExp('تاريخ الإصدار ?:? ?(' + DATE + ')'))?.[1], 'issue'));
       for (const k of ['نوع الكيان', 'حالة السجل']) add(k, m(new RegExp(k + ' ?:? ?([\\u0600-\\u06ff ]+)'))?.[1]?.trim().split(' ').slice(0, k[0] === 'ح' ? 1 : 3).join(' ')); o.title = [type, o.holder].filter(Boolean).join(' - ');
     }
-    if (!kind) {
-      const near = w => m(new RegExp('(?:' + w + ')[^\\d]{0,25}(' + DATE + ')'))?.[1] || m(new RegExp('(' + DATE + ')[^\\d]{0,12}(?:' + w + ')'))?.[1];
-      Object.assign(o, cal(near('تاريخ الإصدار|تاريخ الاصدار|صدرت? في|Issue'), 'issue'), cal(near('الانتهاء|انتهاء|تنتهي|صالحة? (?:حتى|لغاية)|Expiry|Expire'), 'expiry')); o.number = m(/(?:رقم (?:الرخصة|الترخيص|الشهادة|التصريح|الوثيقة|العقد|الطلب)|License No\.?) ?:? ?([\w/-]*\d[\w/-]*)/)?.[1];
-      for (const l of L) { x = /^([\u0600-\u06ff /]{3,35}?) ?: ?(.{1,150})$/.exec(l); if (x && D.length < 40) add(x[1].trim(), x[2]); }
+    const get = re => kv.find(([k, v]) => re.test(k) && v)?.[1], day = v => new RegExp(DATE).exec(v || '')?.[0];
+    if (kind === 'invoice') {
+      const svc = get(/^(نوع )?الخدمة$|^تصنيفها$|^الوصف$/), G = kv.filter(([k]) => /تاريخ (الفاتورة|الإصدار|الاصدار)/.test(k)).map(x => day(x[1])).filter(Boolean), due = day(get(/السداد قبل|تاريخ الاستحقاق|آخر موعد|اخر موعد/));
+      o.permanent = null; o.number = /\d{4,}/.exec(get(/^رقم (الفاتورة|السداد|الإيصال|الايصال)/) || '')?.[0]; G.forEach(g => Object.assign(o, cal(g, 'issue'))); Object.assign(o, cal(due, 'expiry'));
+      o.holder = get(/^(الاسم|اسم العميل|العميل)$/); o.title = ['فاتورة رسوم', svc, o.number].filter(Boolean).join(' - '); add('الخدمة', svc); add('آخر موعد للسداد', due);
+      for (const l of L) if (x = /^(\d{1,4}) ([\u0600-\u06ff][\u0600-\u06ff ]{3,}?) (\d[\d,]*\.\d\d)$/.exec(l)) add(x[2], x[3] + ' ريال'); else if (x = /^(?:الإجمالي|الاجمالي|المجموع).*? (\d[\d,]*\.\d\d)$/.exec(l)) add('إجمالي المبلغ', x[1] + ' ريال');
+      if (/قرار|رخصة|رخصه|صك|محضر/.test(svc || '')) o.unclear.push('هذه فاتورة رسوم، وليست الوثيقة نفسها. أرفق الوثيقة عند صدورها.');
     }
+    // whatever a known layout did not give is taken from the labels printed on the page
+    if (!o.type && head) o.type = head;
+    if (!o.number) o.number = /[\w/-]*\d[\w/-]*(?: \/ \d+)?/.exec(get(/^رقم (الرخصة|الترخيص|الشهادة|التصريح|الوثيقة|العقد|الطلب|القرار|المعاملة|السجل|الصك|البوليصة|الخطاب|المحضر)/) || get(/^(الرقم|License No|Certificate No|رقم)$/i) || '')?.[0];
+    if (!o.issueHijri && !o.issueGregorian) for (const [k, v] of kv) if (/(الإصدار|الاصدار|إصدارها|اصدارها|^التاريخ|تاريخ القرار|تاريخ الطلب|بداية|Issue)/i.test(k)) Object.assign(o, cal(day(v), 'issue'));
+    if (!o.expiryHijri && !o.expiryGregorian) for (const [k, v] of kv) if (/(انتهاء|الانتهاء|إنتهائها|نهاية|صالح|سارية حتى|Expir)/i.test(k)) Object.assign(o, cal(day(v), 'expiry'));
+    o.holder ||= get(/^(الاسم|الاسم التجاري|اسم (المالك|المنشأة|المنشاة|العميل|صاحب.*|المستفيد|الشركة|المرخص له)|المالك|صاحب الرخصة)$/); o.issuer ||= get(/^(الجهة المصدرة|جهة الإصدار|جهة الاصدار|مصدرها|الأمانة|البلدية)$/);
+    const org = L.map(l => /^(?:المملكة العربية السعودية )?((?:وزارة|أمانة|امانة|بلدية|الهيئة|هيئة|المركز|الغرفة) [\u0600-\u06ff ]{4,40})/.exec(l)?.[1]).filter(Boolean); if (kind === 'invoice' || !o.issuer) o.issuer = org.find(l => /مانة/.test(l))?.trim() || org[0]?.trim() || o.issuer;
+    if (!o.project) { const hay = get(/^(الحي|اسم الحي)$/), plan = get(/^(رقم )?المخطط$/), plot = get(/^(رقم )?القطعة$|^رقم قطعة الأرض$/); o.project = place(hay, plan, get(/^(رقم )?(البلوك|البلك)$/), plot); }
+    if (!kind || kind === 'invoice' || D.length < 6) for (const [k, v] of kv) if (v !== '.00' && !/^رقم الفاتورة|الدعم الفني|^بيانات/.test(k + (kind === 'invoice' && /^(تاريخ|الاسم$|نوع الخدمة|تصنيفها)/.test(k) ? ' الدعم الفني' : '')) && D.length < 60) add(k, v.slice(0, 300));
+    if (!kind && !scan && D.length < 3) o.unclear.push('هذا النموذج غير معروف للقارئ، وقُرئ منه القليل. أكمل البيانات من الأصل.');
+    o.title ||= [o.type, o.number, o.project].filter(Boolean).join(' - ');
     if (scan) o.unclear.unshift('قُرئت من صورة، فطابق الأرقام والتواريخ مع الأصل.');
     if (!o.number) o.unclear.push('لم يُعرف رقم الوثيقة. أدخله من الأصل.');
     return o;
@@ -125,11 +160,11 @@ window.READER = (() => {
     const P = await pages(f, lib, say), G = []; const id = t => /رقم العقار ?\/? ?(\d{10,})/.exec(t)?.[1];
     P.forEach((p, i) => {
       const t = typeOf(p.text), last = G[G.length - 1];
-      if (last && (!t || (t[0] === last.t?.[0] && !(id(p.text) && last.id && id(p.text) !== last.id)))) { last.text += '\n' + p.text; last.scan ||= p.scan && !!t; last.id ||= id(p.text); return; }
-      if (last && !last.t) { Object.assign(last, { t, text: last.text + '\n' + p.text, scan: last.scan || p.scan, id: id(p.text) }); return; }
-      G.push({ page: i + 1, t, text: p.text, scan: p.scan, id: id(p.text) });
+      if (last && (!t || (t[0] === last.t?.[0] && !(id(p.text) && last.id && id(p.text) !== last.id)))) { last.text += '\n' + p.text; last.kv.push(...p.kv); last.scan ||= p.scan && !!t; last.id ||= id(p.text); return; }
+      if (last && !last.t) { Object.assign(last, { t, kv: [...last.kv, ...p.kv], text: last.text + '\n' + p.text, scan: last.scan || p.scan, id: id(p.text) }); return; }
+      G.push({ page: i + 1, t, kv: [...p.kv], head: p.head, text: p.text, scan: p.scan, id: id(p.text) });
     });
-    return G.map(g => ({ ...doc(g.t?.[0] || '', g.t?.[2], g.text, g.scan), page: g.page }));
+    return G.map(g => ({ ...doc(g.t?.[0] || '', g.t?.[2], g.text, g.scan, g.kv, g.head), page: g.page }));
   }
-  return { pages, documents };
+  return { pages, documents, pairs, doc, typeOf, clean };
 })();

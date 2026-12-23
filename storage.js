@@ -18,6 +18,7 @@
     const [keys, vals] = await Promise.all([tx(store, 'readonly', s => s.getAllKeys()), tx(store, 'readonly', s => s.getAll())]);
     return keys.map((k, i) => [k, vals[i]]);
   };
+  navigator.storage?.persist?.();
   const urls = {}, watchers = new Set(), channel = 'BroadcastChannel' in window ? new BroadcastChannel('saedan-docs') : null;
   const link = (id, blob) => { if (!urls[id]) urls[id] = URL.createObjectURL(blob); };
   const notify = async () => {
